@@ -1,0 +1,45 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpsPilot · AI Business Operations</title><style>
+:root{--bg:#f3f4f8;--card:#fff;--ink:#171a2b;--mute:#636a80;--line:#d8dbe6;--acc:#3d46c2;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#10121b;--card:#191c29;--ink:#e8eaf4;--mute:#979db3;--line:#2e3245;--acc:#8d96ff}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:20px 14px}h1{margin:0}h2{font-size:18px}
+input,select,textarea,button{font:inherit;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);max-width:100%}
+button{background:var(--acc);color:var(--bg);cursor:pointer;margin:4px 6px 0 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin-bottom:8px;overflow-wrap:anywhere}
+small{color:var(--mute);display:block}pre{white-space:pre-wrap;font:inherit}[hidden]{display:none}
+#form>*{display:block;width:100%;margin-bottom:6px}
+</style></head><body><main><h1>OpsPilot</h1><small>AI proposes. People approve. Everything is logged.</small>
+<p id="msg" role="alert"></p>
+<div id="login" class="card"><select id="u"><option>admin</option><option>approver</option><option>operator</option><option>viewer</option></select>
+<input id="p" type="password" placeholder="Password"><button id="in">Sign in</button></div>
+<div id="app" hidden><p id="integ"></p><div id="metrics" class="grid"></div><h2>Workflows</h2><div id="flows"></div>
+<details id="editor"><summary>Create or edit a workflow</summary><div id="form" class="card"><input id="name" placeholder="Name">
+<textarea id="instructions" placeholder="Instructions for the AI" rows="3"></textarea>
+<select id="source"><option>crm</option><option>helpdesk</option><option>billing</option></select>
+<select id="action"><option value="send_email">Email (simulated)</option><option value="post_message">Slack message</option></select>
+<label>Run every N minutes (0 = manual)<input id="every" type="number" min="0" value="0"></label>
+<label><input id="enabled" type="checkbox" checked> Enabled</label><button id="save">Save workflow</button></div></details>
+<h2>Execution history</h2><div id="runs"></div></div></main><script>
+const $=id=>document.getElementById(id);let token,can=[],editing,timer;const open=new Set();
+function el(tag,text,parent,cls){const e=document.createElement(tag);e.textContent=text??'';if(cls)e.className=cls;parent?.append(e);return e}
+async function api(path,method='GET',body){const r=await fetch('/api/'+path,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:body&&JSON.stringify(body)});
+const d=await r.json();if(!r.ok){if(r.status===401&&path!=='login'){$('app').hidden=true;$('login').hidden=false;token=null}throw Error(typeof d.detail==='string'?d.detail:'Check the form fields')}return d}
+function button(text,parent,fn){const b=el('button',text,parent);b.onclick=async()=>{b.disabled=true;try{$('msg').textContent='';await fn();await load()}catch(e){$('msg').textContent=e.message}b.disabled=false}}
+async function load(){clearTimeout(timer);if(!token)return;try{const s=await api('state');
+$('integ').textContent='Integrations: '+Object.entries(s.integrations).map(([k,v])=>`${k} [${v}]`).join(' · ');
+$('metrics').replaceChildren();for(const[k,v]of Object.entries(s.metrics)){const c=el('div','',$('metrics'),'card');el('b',v,c);el('small',k,c)}
+$('flows').replaceChildren();for(const w of s.workflows){const c=el('div','',$('flows'),'card');el('b',w.name,c);el('small',`${w.source} → ${w.action} · ${w.every_minutes?'every '+w.every_minutes+' min':'manual'} · ${w.enabled?'enabled':'disabled'}`,c);
+if(can.includes('run'))button('Execute',c,()=>api(`workflows/${w.id}/run`,'POST'));
+if(can.includes('manage')){button('Edit',c,()=>{editing=w.id;for(const k of['name','instructions','source','action'])$(k).value=w[k];$('every').value=w.every_minutes;$('enabled').checked=w.enabled;$('editor').open=true});button('Delete',c,()=>api('workflows/'+w.id,'DELETE'))}}
+$('runs').replaceChildren();for(const r of s.runs){const c=el('div','',$('runs'),'card');el('b',`${r.workflow}: ${r.status.replace('_',' ')}`,c);el('small',`${r.id} · ${new Date(r.started*1000).toLocaleString()} · retries ${r.retries}`,c);
+if(r.reasoning)el('div','AI reasoning: '+r.reasoning,c);const p=r.proposal;if(p){el('div',`Proposed ${p.type} to ${p.recipient}`,c);el('b',p.subject,c);el('pre',p.body,c)}
+if(r.status==='awaiting_approval'&&can.includes('approve')){button('Approve',c,()=>api(`runs/${r.id}/decision`,'POST',{approve:true}));button('Reject',c,()=>api(`runs/${r.id}/decision`,'POST',{approve:false}))}
+if(r.status==='failed'&&can.includes('run'))button('Retry',c,()=>api(`runs/${r.id}/retry`,'POST'));
+const d=el('details','',c);d.open=open.has(r.id);d.ontoggle=()=>d.open?open.add(r.id):open.delete(r.id);el('summary','Logs',d);for(const l of r.logs)el('small',`${new Date(l.t*1000).toLocaleTimeString()} [${l.level}] ${l.message}`,d)}
+}catch(e){$('msg').textContent=e.message}if(token)timer=setTimeout(load,3000)}
+$('in').onclick=async()=>{try{const d=await api('login','POST',{username:$('u').value,password:$('p').value});token=d.token;can=d.can;$('p').value='';$('msg').textContent='';$('login').hidden=true;$('app').hidden=false;$('editor').hidden=!can.includes('manage');load()}catch(e){$('msg').textContent=e.message}};
+button('Cancel edit',$('form'),()=>{editing=null;$('name').value=$('instructions').value=''});
+$('save').onclick=async()=>{try{await api('workflows'+(editing?'/'+editing:''),editing?'PUT':'POST',{name:$('name').value,instructions:$('instructions').value,source:$('source').value,action:$('action').value,every_minutes:+$('every').value,enabled:$('enabled').checked});editing=null;$('name').value=$('instructions').value='';$('msg').textContent='Saved';load()}catch(e){$('msg').textContent=e.message}};
+</script></body></html>

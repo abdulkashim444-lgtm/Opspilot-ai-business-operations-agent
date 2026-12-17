@@ -1,0 +1,6 @@
+{
+  "name": "OpsPilot",
+  "description": "AI business operations agent with mandatory human approval, policy validation, retries, and audit logging.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
