@@ -1,5 +1,7 @@
 # OpsPilot — AI Business Operations Agent
 
+**Live demo:** https://opspilot-psi-seven.vercel.app/
+
 OpsPilot is a human-in-the-loop AI agent for business operations workflows
 (invoice follow-ups, helpdesk escalations, CRM updates, Slack alerts). The
 design goal is simple: **let the model investigate and propose, but never let
